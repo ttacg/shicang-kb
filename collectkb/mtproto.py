@@ -10,6 +10,7 @@ import getpass
 import json
 import logging
 import os
+import sys
 import time
 from urllib.parse import unquote, urlsplit
 
@@ -20,6 +21,16 @@ from .worker import fetch_worker
 
 log = logging.getLogger("collectkb")
 logging.getLogger("telethon").setLevel(logging.CRITICAL)
+
+
+def _safe_print(text: str, *, flush: bool = False) -> None:
+    """在 cp1252 等非 UTF-8 控制台下安全输出中文，避免抛出 UnicodeEncodeError。"""
+    try:
+        print(text, flush=flush)
+    except UnicodeEncodeError:
+        enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+        safe = text.encode(enc, errors="replace").decode(enc, errors="replace")
+        print(safe, flush=flush)
 
 
 def proxy_config(value: str):
@@ -146,7 +157,7 @@ async def login():
                 raise RuntimeError("需要本人用户账号授权，不能使用 Bot 会话")
             save_encrypted("mtproto-session.dpapi", client.session.save())
             await resolve_channel(client)
-            print("账号已授权，收藏频道可访问。会话已加密保存。现在双击 start.cmd 自动补采。")
+            _safe_print("账号已授权，收藏频道可访问。会话已加密保存。现在双击 start.cmd 自动补采。")
         finally:
             await client.disconnect()
 
@@ -206,7 +217,7 @@ async def sync_pass(client, store, entity, chat_id: str, reconcile: bool = False
 def show_status(store, new: int, duplicates: int, phase: str):
     status = store.status()
     text = f"{phase} | 新增收藏 {new} | 跳过重复 {duplicates} | 正文获取失败 {status['body_failures']} | 内容待补充 {status['partial_contents']} | 待补全任务 {status['pending_tasks']}"
-    print(text, flush=True)
+    _safe_print(text, flush=True)
     logging.getLogger("collectkb.status").info(text)
 
 
@@ -414,7 +425,7 @@ async def collect_history(store, once=False, *, client_factory=None, stop=None, 
                     hint = "Telegram 限流，等待后自动重试" if isinstance(exc, FloodWaitError) else "请检查网络或代理设置"
                     _mark_state(store, "retrying", f"{type(exc).__name__}：{hint}，进度已保留")
                     log.warning("频道同步暂时失败（%s），进度已保留，等待 %s 秒", type(exc).__name__, delay)
-                    print(f"Telegram 暂时不可用（{type(exc).__name__}），保留进度，{delay} 秒后重试", flush=True)
+                    _safe_print(f"Telegram 暂时不可用（{type(exc).__name__}），保留进度，{delay} 秒后重试", flush=True)
                     # Rebuild only when the proxy setting moved or the same client keeps
                     # failing; a healthy connection is never replaced by a health check.
                     if session.client is not None and (session.proxy_changed() or failures >= CLIENT_REBUILD_AFTER):

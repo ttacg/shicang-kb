@@ -167,6 +167,18 @@ class CrossPlatformConfigTests(unittest.TestCase):
             self.assertEqual(config._read_restricted_secret(secret_file), "top-secret-value")
             self.assertEqual(list(secret_file.parent.glob("*.tmp")), [])
 
+    def test_mtproto_safe_print_handles_cp1252_stdout(self):
+        import io
+        import sys
+        from collectkb import mtproto
+
+        buf = io.BytesIO()
+        cp1252_out = io.TextIOWrapper(buf, encoding="cp1252")
+        with mock.patch.object(sys, "stdout", cp1252_out):
+            mtproto._safe_print("账号已授权，收藏频道可访问。", flush=True)
+        cp1252_out.flush()
+        self.assertTrue(len(buf.getvalue()) > 0)
+
 
 class IsolatedDemoTests(unittest.TestCase):
     def test_demo_seed_is_idempotent_searchable_and_isolated(self):
