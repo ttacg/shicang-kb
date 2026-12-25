@@ -1,0 +1,177 @@
+{% extends 'base.html' %}
+{% block title %}系统状态 · 拾藏{% endblock %}
+{% block main %}
+<div class="list-header">
+  <div>
+    <h1>系统状态与模型用量</h1>
+    <p class="muted">实时监控采集、媒体处理、{% if opencode.provider == 'deepseek-official' %}DeepSeek 官方 API 整理预算{% elif opencode.provider == 'openai-compatible' %}OpenAI 兼容 API 用量{% else %}OpenCode Go 整理额度{% endif %}与混合检索索引。</p>
+  </div>
+  <div class="status-head-actions">
+    <label class="auto-check"><input id="auto-refresh" type="checkbox" checked> 15 秒自动刷新</label>
+    <button type="button" id="refresh-status" class="btn btn-subtle btn-sm">立即刷新</button>
+  </div>
+</div>
+
+<div id="live-status">
+  <section class="stat-grid">
+    <article class="stat-card">
+      <div class="stat-head">
+        <h2>Telegram 采集</h2>
+        {% set sync = archive.sync %}
+        <span class="badge {% if sync.state=='ok' %}badge-ok{% elif sync.state in ('never','stale') %}badge-wait{% else %}badge-err{% endif %}">
+          {{ {'ok':'正常','stale':'延迟','retrying':'重试中','reconnecting':'重连中','auth_required':'需重新登录','never':'未同步'}.get(sync.state, sync.state) }}
+        </span>
+      </div>
+      <div class="stat-num">{{ archive.visible_entries }} <small>条收藏</small></div>
+      <p class="muted">原始消息 {{ archive.messages }} 条 · 最近同步 {{ archive.last_poll|moment }}</p>
+      {% if sync.error %}<p class="inline-error">{{ sync.error }}</p>{% endif %}
+    </article>
+
+    <article class="stat-card">
+      <div class="stat-head">
+        <h2>AI 知识整理</h2>
+        <span class="badge {% if compile.paused %}badge-wait{% elif compile.failed %}badge-err{% else %}badge-ok{% endif %}">
+          {% if compile.paused %}已暂停{% elif compile.running %}整理中{% elif compile.pending %}排队 {{ compile.pending }}{% else %}全部就绪{% endif %}
+        </span>
+      </div>
+      <div class="stat-num">{{ compile.done }} <small>/ {{ compile.total_entries }}</small></div>
+      <p class="muted">
+        模型：{{ opencode.model or '未配置' }}（{% if opencode.provider == 'deepseek-official' %}{% if opencode.available %}DeepSeek 官方已连接{% else %}未配置 Key{% endif %}{% elif opencode.provider == 'openai-compatible' %}{% if opencode.available %}OpenAI 兼容 API 已连接{% else %}未配置 Key/端点{% endif %}{% elif opencode.provider == 'invalid' %}通道配置错误{% else %}{% if opencode.available %}OpenCode Go 已连接{% else %}本地降级{% endif %}{% endif %}）· 仅本地隐私 {{ compile.local_only }} 条{% if compile.skipped %} · 已跳过 {{ compile.skipped }} 条{% endif %}
+      </p>
+      <div class="stat-actions">
+        <button type="button" class="btn btn-subtle btn-sm" data-compile-action="{{ 'resume' if compile.paused else 'pause' }}">
+          {{ '恢复整理' if compile.paused else '暂停整理' }}
+        </button>
+        {% if compile.failed or compile.failures %}
+        <button type="button" class="btn btn-subtle btn-sm" data-compile-action="retry_failed">重试失败</button>
+        {% endif %}
+      </div>
+    </article>
+
+    <article class="stat-card">
+      {% if usage.provider == 'deepseek-official' %}
+      <div class="stat-head">
+        <h2>DeepSeek 官方用量</h2>
+        <span class="badge {% if opencode.is_peak and opencode.offpeak_only %}badge-wait{% else %}badge-ok{% endif %}">{{ opencode.offpeak_label or '按量计费' }}</span>
+      </div>
+      {% if usage.limits.daily_max_calls > 0 %}
+      <div class="stat-num">{{ usage.last_24h.ok_calls }} <small>/ {{ usage.limits.daily_max_calls }} 次/日</small></div>
+      {% else %}
+      <div class="stat-num">{{ usage.last_24h.calls }} <small>次 / 近 24 小时</small></div>
+      {% endif %}
+      <p class="muted">
+        近 24 小时 ¥{{ '%.4f'|format(usage.last_24h.list_cost) }} · 近 30 日 ¥{{ '%.4f'|format(usage.last_30d.list_cost) }}{% if usage.limits.monthly_budget_cny > 0 %} / 上限 ¥{{ '%.2f'|format(usage.limits.monthly_budget_cny) }}{% endif %} · 累计 {{ usage.total.calls }} 次
+      </p>
+      {% if usage.limits.monthly_budget_cny > 0 %}
+      <progress value="{{ usage.last_30d.list_cost }}" max="{{ usage.limits.monthly_budget_cny }}"></progress>
+      {% elif usage.limits.daily_max_calls > 0 %}
+      <progress value="{{ usage.last_24h.ok_calls }}" max="{{ usage.limits.daily_max_calls }}"></progress>
+      {% endif %}
+      {% elif usage.provider == 'openai-compatible' %}
+      <div class="stat-head">
+        <h2>OpenAI 兼容 API 用量</h2>
+        <span class="badge {% if opencode.available %}badge-ok{% else %}badge-wait{% endif %}">按服务商计费</span>
+      </div>
+      {% if usage.limits.daily_max_calls > 0 %}
+      <div class="stat-num">{{ usage.last_24h.ok_calls }} <small>/ {{ usage.limits.daily_max_calls }} 次/日</small></div>
+      {% else %}
+      <div class="stat-num">{{ usage.last_24h.calls }} <small>次 / 近 24 小时</small></div>
+      {% endif %}
+      <p class="muted">
+        近 24 小时 {{ usage.last_24h.prompt_tokens + usage.last_24h.completion_tokens }} tokens · 近 7 日 {{ usage.last_7d.calls }} 次（{{ usage.last_7d.tokens }} tokens）· 累计 {{ usage.total.calls }} 次 · 费用由服务商计费
+      </p>
+      {% if usage.limits.daily_max_calls > 0 %}
+      <progress value="{{ usage.last_24h.ok_calls }}" max="{{ usage.limits.daily_max_calls }}"></progress>
+      {% endif %}
+      {% else %}
+      <div class="stat-head">
+        <h2>OpenCode Go 用量</h2>
+        <span class="badge badge-ok">订阅 $0</span>
+      </div>
+      {% if usage.limits.daily_max_calls > 0 %}
+      <div class="stat-num">{{ usage.last_24h.ok_calls }} <small>/ {{ usage.limits.daily_max_calls }} 次/日</small></div>
+      {% else %}
+      <div class="stat-num">{{ usage.last_24h.calls }} <small>次 / 近 24 小时</small></div>
+      {% endif %}
+      <p class="muted">
+        近 24 小时等值额度 ${{ '%.4f'|format(usage.last_24h.list_cost) }}{% if usage.limits.daily_max_list_cost > 0 %}（上限 ${{ '%.2f'|format(usage.limits.daily_max_list_cost) }}）{% endif %} · 近 7 日 {{ usage.last_7d.calls }} 次（${{ '%.4f'|format(usage.last_7d.list_cost) }}）· 累计 {{ usage.total.calls }} 次{% if usage.scout_24h and usage.scout_24h.calls %} · 含雷达 {{ usage.scout_24h.calls }} 次{% endif %}
+      </p>
+      {% if usage.limits.daily_max_calls > 0 %}
+      <progress value="{{ usage.last_24h.ok_calls }}" max="{{ usage.limits.daily_max_calls }}"></progress>
+      {% endif %}
+      {% endif %}
+    </article>
+
+    <article class="stat-card">
+      <div class="stat-head">
+        <h2>混合检索索引</h2>
+        <span class="badge {% if index.embedded_entries == index.entries and index.entries > 0 %}badge-ok{% else %}badge-wait{% endif %}">
+          {% if index.embedded_entries == index.entries %}向量完整{% else %}待补齐{% endif %}
+        </span>
+      </div>
+      <div class="stat-num">{{ index.embedded_entries }} <small>/ {{ index.entries }} 向量化</small></div>
+      <p class="muted">共 {{ index.chunks }} 个检索分段（{{ index.embedded_chunks }} 个含向量）· 模型 {{ index.embed_model }}</p>
+      <div class="stat-actions">
+        <button type="button" class="btn btn-subtle btn-sm" data-rebuild-index="missing">补齐缺失向量</button>
+      </div>
+    </article>
+  </section>
+
+  <section class="panel-card">
+    <div class="panel-head">
+      <div>
+        <h2>媒体资产与转写队列</h2>
+        <p class="muted">已保存 {{ media.files }} 份媒体（{{ (media.bytes/1048576)|round(1) }} MB）· {{ media.evidence }} 条转写与画面证据 · 本地 Ollama 模型：{{ health.ollama_models|join('、') or '未检测到' }}</p>
+      </div>
+      <div class="stat-actions">
+        <button type="button" class="btn btn-subtle btn-sm" data-task-action="{{ 'resume' if media.paused else 'pause' }}">
+          {{ '恢复媒体处理' if media.paused else '暂停媒体处理' }}
+        </button>
+        <button type="button" class="btn btn-subtle btn-sm" data-task-action="retry">重试失败媒体</button>
+      </div>
+    </div>
+
+    {% if media.tasks %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>任务</th><th>阶段</th><th>状态</th><th>资料</th><th>说明</th></tr></thead>
+        <tbody>
+          {% for task in media.tasks[:30] %}
+          <tr>
+            <td>#{{ task.id }}</td>
+            <td>{{ {'download':'下载原件','probe':'媒体探测','frames':'关键帧','transcribe':'语音转写','ocr':'画面OCR','vision':'视觉理解'}.get(task.stage, task.stage) }}</td>
+            <td><span class="badge {% if task.state in ('failed','blocked') %}badge-err{% else %}badge-wait{% endif %}">{{ task.state }}</span></td>
+            <td>{% if task.entry_id %}<a href="/collection/{{ task.entry_id }}">查看</a>{% else %}—{% endif %}</td>
+            <td class="muted">{{ task.last_error or '排队处理中' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">当前所有媒体下载与转写任务均已完成。</p>
+    {% endif %}
+  </section>
+
+  {% if compile.failures %}
+  <section class="panel-card">
+    <h2>最近整理异常（{{ compile.failures|length }}）</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>收藏</th><th>尝试</th><th>原因</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for f in compile.failures %}
+          <tr>
+            <td><a href="/collection/{{ f.entry_id }}">{{ (f.title or f.entry_id)[:50] }}</a></td>
+            <td>{{ f.attempts }}</td>
+            <td class="inline-error">{{ f.last_error }}</td>
+            <td><button type="button" class="btn btn-subtle btn-sm" data-compile-entry="{{ f.entry_id }}">重试</button></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

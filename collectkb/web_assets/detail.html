@@ -1,0 +1,227 @@
+{% extends 'base.html' %}
+{% block title %}{{ (note.title_zh if note and note.title_zh else entry.title) or '收藏详情' }} · 拾藏{% endblock %}
+{% block main %}
+<div class="detail-topbar">
+  <a href="{{ back_url }}" class="back-link">← 返回资料库</a>
+  <div class="detail-actions">
+    {% if entry.url %}
+    <a class="btn btn-subtle btn-sm" href="{{ entry.url|safe_link }}" target="_blank" rel="noopener noreferrer">原始来源 ↗</a>
+    {% endif %}
+    <a class="btn btn-subtle btn-sm" href="/collection/{{ entry.id }}/export.md">导出 .md</a>
+    <button type="button" class="btn btn-subtle btn-sm" data-compile-entry="{{ entry.id }}">重新整理</button>
+    {% if note and note.privacy == 'local_only' %}
+    <button type="button" class="btn btn-ghost btn-sm" disabled>仅本地隐私（对 AI 屏蔽）</button>
+    {% else %}
+    <button type="button" class="btn btn-ghost btn-sm" data-ai-visible-entry="{{ entry.id }}" data-next-ai-visible="{{ 'false' if is_ai_visible else 'true' }}">
+      {% if is_ai_visible %}改为仅自己看{% else %}开放给 AI 检索{% endif %}
+    </button>
+    {% endif %}
+    <button type="button" class="btn btn-ghost btn-sm" data-privacy-entry="{{ entry.id }}" data-next-privacy="{{ 'normal' if note and note.privacy=='local_only' else 'local_only' }}">
+      {% if note and note.privacy=='local_only' %}改为允许云端整理{% else %}标记仅本地隐私{% endif %}
+    </button>
+    {% if has_missing_video %}
+    <button type="button" class="btn btn-primary btn-sm" data-redownload-entry="{{ entry.id }}">重新下载原视频</button>
+    {% endif %}
+    {% if can_refetch_body %}
+    <button type="button" class="btn btn-ghost btn-sm" data-retry-entry="{{ entry.id }}">重新抓取正文</button>
+    {% endif %}
+    <label class="btn btn-ghost btn-sm upload-label">
+      <span>补传媒体</span>
+      <input type="file" class="upload" data-id="{{ entry.id }}" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,audio/*">
+    </label>
+  </div>
+</div>
+
+<header class="article-header">
+  <div class="article-badges">
+    {% if note %}<span class="meta-type">{{ note.content_type|type_label }}</span>{% endif %}
+    <time class="muted">收藏于 {{ entry.created|date }}</time>
+    {% if note and note.privacy == 'local_only' %}
+    <span class="badge badge-local">仅本地隐私</span>
+    {% elif is_ai_visible %}
+    <span class="badge badge-ai">AI 可检索</span>
+    {% else %}
+    <span class="badge badge-human">仅自己看</span>
+    {% endif %}
+    {% if note and note.state == 'done' %}
+    <span class="badge badge-ok">已整理 · {{ note.model }}</span>
+    {% elif note and note.state == 'skipped' %}
+    <span class="badge badge-wait">已跳过 · 无实质内容</span>
+    {% elif note and note.state == 'failed' %}
+    <span class="badge badge-err">整理失败</span>
+    {% else %}
+    <span class="badge badge-wait">等待整理</span>
+    {% endif %}
+  </div>
+  <h1>{{ (note.title_zh if note and note.title_zh else entry.title) or '未命名收藏' }}</h1>
+  {% if note and note.summary %}
+  <p class="lead-summary">{{ note.summary }}</p>
+  {% endif %}
+  {% if note and (note.tags or note.entities) %}
+  <div class="chip-row">
+    {% for t in note.tags %}
+    <a href="/?tag={{ t|urlencode }}" class="mini-tag">{{ t }}</a>
+    {% endfor %}
+    {% for ent in note.entities[:12] %}
+    <a href="/?q={{ ent|urlencode }}" class="entity-chip">{{ ent }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if note and note.last_error %}
+  <p class="inline-error">上次整理异常：{{ note.last_error }}</p>
+  {% endif %}
+</header>
+
+<div class="detail-workspace {% if primary_video_sha %}has-video{% endif %}">
+  {% if entry.media %}
+  <section class="media-stage" aria-label="本地媒体">
+    {% for media in entry.media %}
+    <figure class="media-item">
+      {% if media.metadata.get('cache_removed') %}
+      <div class="media-missing" data-cached-sha="{{ media.sha256 }}">
+        <strong>该在线视频在旧版本中曾被清理缓存</strong>
+        <p class="muted">原始字幕、关键帧与文字证据已保留。点击上方“重新下载原视频”即可拉回本地永久保存并播放。</p>
+        {% if media.metadata.get('poster') %}
+        <img src="/frames/{{ media.sha256 }}/{{ media.metadata.poster }}" alt="保留的关键画面" loading="lazy">
+        {% endif %}
+      </div>
+      {% elif media.state == 'ready' %}
+        {% if media.mime.startswith('video/') %}
+        <video controls preload="metadata" playsinline data-sha="{{ media.sha256 }}" {% if start_time is not none %}data-initial-time="{{ start_time }}"{% endif %}{% if media.metadata.get('poster') %} poster="/frames/{{ media.sha256 }}/{{ media.metadata.poster }}"{% endif %}>
+          <source src="{{ media.file_url }}" type="{{ media.mime }}">
+          当前浏览器不支持此视频格式，可点击下方保存原件。
+        </video>
+        {% elif media.mime.startswith('image/') %}
+        <a href="{{ media.file_url }}" target="_blank" rel="noopener">
+          <img src="{{ media.file_url }}" alt="收藏图片 {{ loop.index }}" loading="lazy">
+        </a>
+        {% elif media.mime.startswith('audio/') %}
+        <audio controls src="{{ media.file_url }}" data-sha="{{ media.sha256 }}"></audio>
+        {% endif %}
+        <figcaption>
+          <span>{{ loop.index }} / {{ entry.media|length }} · {{ (media.size/1024/1024)|round(2) }} MB</span>
+          <a href="{{ media.file_url }}" download>下载原件</a>
+        </figcaption>
+      {% else %}
+      <div class="media-missing">
+        <strong>媒体正在下载或待处理</strong>
+        <p class="muted">{{ media.last_error or '后台正在获取原件，原始链接已保留。' }}</p>
+      </div>
+      {% endif %}
+    </figure>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <section class="reading-pane">
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="note">知识笔记</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="original">原文与出处</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="evidence">
+        字幕与画面 ({{ transcripts|length + visuals|length }})
+      </button>
+    </div>
+
+    <div class="tab-panel active" data-panel="note">
+      {% if note_html %}
+      <article class="md-content">{{ note_html|safe }}</article>
+      <p class="note-disclaimer">由 {{ note.model }} 基于原始正文、语音转写与画面证据自动整理；点击 <code>▶ MM:SS</code> 可直接跳转至本地视频对应位置。</p>
+      {% elif note and note.state == 'skipped' %}
+      <div class="empty-note">
+        <p>该收藏经 AI 判定缺少实质知识价值（如纯分类标签或测试消息），已自动跳过生成知识卡片。</p>
+        <p class="muted">原始记录已保留，可切换上方“原文与出处”查看；若误判也可点击“重新整理”。</p>
+        <button type="button" class="btn btn-subtle" data-compile-entry="{{ entry.id }}">强制重新整理</button>
+      </div>
+      {% else %}
+      <div class="empty-note">
+        <p>该收藏尚未生成 V5 中文知识笔记。</p>
+        <button type="button" class="btn btn-primary" data-compile-entry="{{ entry.id }}">立即排入整理队列</button>
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="tab-panel" data-panel="original" hidden>
+      <div class="raw-box">
+        {% if user_annotation %}
+        <div class="annotation-box">
+          <h3>个人附注</h3>
+          <div class="raw-text">{{ user_annotation }}</div>
+        </div>
+        {% endif %}
+        <h3>原始正文</h3>
+        <div class="raw-text">{{ (entry.content or {}).get('text') or '暂无文字正文。' }}</div>
+        {% for p in (entry.content or {}).get('posts', [])[1:] %}
+        <div class="thread-post">
+          <div class="muted">{{ p.role or '关联帖' }} · {{ (p.author or {}).get('name','') }} {% if p.url %}<a href="{{ p.url|safe_link }}" target="_blank" rel="noopener">原链接 ↗</a>{% endif %}</div>
+          <div class="raw-text">{{ p.text }}</div>
+        </div>
+        {% endfor %}
+        {% if entry.telegram_messages %}
+        <h3>Telegram 原始消息</h3>
+        {% for msg in entry.telegram_messages %}
+        <div class="thread-post">
+          <div class="raw-text">{{ msg.text }}</div>
+          {% if msg.source_url %}<a class="muted" href="{{ msg.source_url|safe_link }}" target="_blank" rel="noopener">查看频道原消息 ↗</a>{% endif %}
+        </div>
+        {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="tab-panel" data-panel="evidence" hidden>
+      {% if transcripts %}
+      <h3>语音转写（{{ transcripts|length }} 段）</h3>
+      <div class="evidence-list">
+        {% for ev in transcripts %}
+        <div class="ev-row">
+          {% if ev.start is not none %}
+          <button type="button" class="ts-chip timestamp" data-sha="{{ ev.sha256 }}" data-time="{{ ev.start }}">▶ {{ ev.start|clock }}</button>
+          {% endif %}
+          <p>{{ ev.text }}</p>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if visuals %}
+      <h3>画面视觉观察（{{ visuals|length }} 段）</h3>
+      <div class="evidence-list">
+        {% for ev in visuals %}
+        <div class="ev-row">
+          {% if ev.start is not none %}
+          <button type="button" class="ts-chip timestamp" data-sha="{{ ev.sha256 }}" data-time="{{ ev.start }}">▶ {{ ev.start|clock }}</button>
+          {% endif %}
+          <p>{{ ev.text }}</p>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if ocrs %}
+      <details class="ocr-fold">
+        <summary>展开原始画面 OCR 文字（{{ ocrs|length }} 帧）</summary>
+        <div class="evidence-list">
+          {% for ev in ocrs[:40] %}
+          <div class="ev-row">
+            {% if ev.start is not none %}
+            <button type="button" class="ts-chip timestamp" data-sha="{{ ev.sha256 }}" data-time="{{ ev.start }}">▶ {{ ev.start|clock }}</button>
+            {% endif %}
+            <p class="ocr-text">{{ ev.text[:500] }}</p>
+          </div>
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+
+      {% if not transcripts and not visuals and not ocrs %}
+      <p class="muted">暂无媒体识别证据。</p>
+      {% endif %}
+
+      <div class="reanalyze-bar">
+        <button type="button" class="btn btn-subtle btn-sm" data-retry-entry="{{ entry.id }}">重试未完成媒体阶段</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-retry-entry="{{ entry.id }}" data-reanalyze="true">重新转写与提取画面</button>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

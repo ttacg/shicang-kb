@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, oss/v1-release]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.11", "3.12"]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Core install smoke test (no Telegram/media extras)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          shicang --help
+          python -c "import collectkb.web, collectkb.mcp_server, collectkb.demo"
+          python -c "import tempfile; from pathlib import Path; from collectkb.demo import seed_demo_store; from collectkb.hybrid_search import hybrid_search; d = tempfile.mkdtemp(); s = seed_demo_store(Path(d) / 'demo'); res = hybrid_search(s, 'SQLite', use_vector=False); assert res['total'] >= 1, res"
+
+      - name: Install optional telegram and dev dependencies
+        run: pip install -e ".[telegram,dev]"
+
+      - name: Run unit test suite
+        run: python -m unittest discover -s tests -v

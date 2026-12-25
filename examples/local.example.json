@@ -1,0 +1,27 @@
+{
+  "llm_provider": "openai-compatible",
+  "llm_base_url": "https://api.openai.com/v1",
+  "llm_model": "gpt-4o-mini",
+  "llm_trust_env": true,
+  "llm_api_key_optional": false,
+
+  "v5_cloud_enabled": true,
+  "v5_daily_max_calls": 0,
+  "v5_daily_max_list_cost": 0.0,
+  "v5_min_interval_seconds": 1.5,
+  "v5_local_only_keywords": ["私密", "日记", "账单", "合同"],
+
+  "scout_auto_enabled": false,
+  "scout_allow_cloud": false,
+
+  "deepseek_model": "deepseek-flash",
+  "deepseek_endpoint": "https://api.deepseek.com/v1/chat/completions",
+  "v5_offpeak_only": false,
+  "v5_monthly_budget_cny": 0.0,
+
+  "vision_model": "qwen3-vl:4b-instruct",
+  "embed_model": "qwen3-embedding:0.6b",
+
+  "channel_id": "",
+  "telegram_proxy": ""
+}

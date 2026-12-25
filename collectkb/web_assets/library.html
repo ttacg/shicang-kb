@@ -1,0 +1,160 @@
+{% extends 'base.html' %}
+{% block title %}{% if q %}搜索“{{ q }}” · 拾藏{% else %}拾藏 · 个人多媒体知识库{% endif %}{% endblock %}
+{% block main %}
+<section class="hero-search">
+  <form action="/" class="search-form" role="search">
+    <div class="search-box">
+      <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>
+      </svg>
+      <input id="q" name="q" value="{{ q }}" placeholder="用自然语言、中文模糊记忆或工具名检索（例如：绕过 Cloudflare 的浏览器、手绘组件库、UI 动效）…" autocomplete="off">
+      {% if q %}<a class="clear-x" href="/" title="清空搜索">×</a>{% endif %}
+      <button type="submit" class="btn btn-primary">搜索</button>
+    </div>
+    <div class="filter-bar">
+      <select name="type" aria-label="内容类型">
+        <option value="">全部类型</option>
+        {% for k, label in content_types.items() %}
+        <option value="{{ k }}" {% if content_type==k %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="source" aria-label="来源平台">
+        <option value="">全部来源</option>
+        {% for val, label in [('x','X 帖子'),('external','网页 / GitHub'),('douyin','抖音'),('note','手动笔记'),('telegram','Telegram'),('upload','本机上传')] %}
+        <option value="{{ val }}" {% if source==val %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="media" aria-label="媒体筛选">
+        <option value="">全部媒体</option>
+        <option value="video" {% if media=='video' %}selected{% endif %}>仅看视频</option>
+        <option value="image" {% if media=='image' %}selected{% endif %}>含图片</option>
+      </select>
+      <select name="state" aria-label="整理状态">
+        <option value="">全部状态</option>
+        <option value="done" {% if note_state=='done' %}selected{% endif %}>已整理笔记</option>
+        <option value="pending" {% if note_state=='pending' %}selected{% endif %}>待整理</option>
+        <option value="skipped" {% if note_state=='skipped' %}selected{% endif %}>已跳过（无实质内容）</option>
+        <option value="failed" {% if note_state=='failed' %}selected{% endif %}>整理失败</option>
+        <option value="local_only" {% if note_state=='local_only' %}selected{% endif %}>仅本地隐私</option>
+      </select>
+      <select name="ai" aria-label="AI 可见性">
+        <option value="">全部可见性</option>
+        <option value="ai" {% if ai_scope=='ai' %}selected{% endif %}>仅 AI 可检索</option>
+        <option value="personal" {% if ai_scope=='personal' %}selected{% endif %}>仅自己看</option>
+      </select>
+      {% if tag %}<input type="hidden" name="tag" value="{{ tag }}">{% endif %}
+      <button type="submit" class="btn btn-subtle btn-sm">筛选</button>
+      {% if q or content_type or tag or source or media or note_state or ai_scope %}
+      <a href="/" class="btn btn-ghost btn-sm">重置全部</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if facets.tags %}
+  <div class="tag-ribbon" aria-label="热门标签">
+    {% for item in facets.tags[:14] %}
+    <a href="/?tag={{ item.tag|urlencode }}" class="tag-pill {% if tag==item.tag %}active{% endif %}">{{ item.tag }}<span>{{ item.count }}</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<div class="list-header">
+  <div>
+    <h1>
+      {% if q %}“{{ q }}”的检索结果{% elif tag %}标签：{{ tag }}{% else %}最近收藏{% endif %}
+    </h1>
+    <p class="muted">
+      共 {{ search.total }} 条{% if q %} · {% if search.mode=='hybrid' %}混合语义 + 全文检索{% else %}全文检索（本地向量未就绪时自动降级）{% endif %}{% endif %} · 第 {{ page }} 页
+    </p>
+  </div>
+</div>
+
+{% if rows %}
+<div class="card-grid">
+  {% for row in rows %}
+  <article class="entry-card">
+    {% if row.cover_url %}
+    <a class="card-cover" href="/collection/{{ row.id }}?back={{ return_to|urlencode }}" tabindex="-1" aria-hidden="true">
+      <img src="{{ row.cover_url }}" alt="" loading="lazy">
+      {% if row.has_video %}
+      <span class="video-badge">
+        {% if row.has_playable_video %}▶ {% if row.video_duration %}{{ row.video_duration|clock }}{% else %}视频{% endif %}{% else %}视频待补回{% endif %}
+      </span>
+      {% endif %}
+    </a>
+    {% endif %}
+    <div class="card-body">
+      <div class="card-meta">
+        <span class="meta-source">{{ row.source_kind|source_label }}</span>
+        <span class="meta-type">{{ row.content_type|type_label }}</span>
+        <time>{{ row.created|date }}</time>
+        {% if row.privacy == 'local_only' %}
+        <span class="badge badge-local">仅本地</span>
+        {% elif row.note_state == 'failed' %}
+        <span class="badge badge-err">整理失败</span>
+        {% elif row.note_state == 'skipped' %}
+        <span class="badge badge-wait">已跳过</span>
+        {% elif row.note_state != 'done' %}
+        <span class="badge badge-wait">待整理</span>
+        {% elif not row.ai_visible %}
+        <span class="badge badge-human">仅自己看</span>
+        {% endif %}
+      </div>
+
+      <h2 class="card-title">
+        <a href="/collection/{{ row.id }}?back={{ return_to|urlencode }}{% if row.snippets and row.snippets[0].start_sec is not none %}&t={{ row.snippets[0].start_sec|int }}{% endif %}">{{ row.title }}</a>
+      </h2>
+
+      <p class="card-summary">{{ row.summary }}</p>
+
+      {% if q and row.snippets %}
+      <div class="hit-snippets">
+        {% for sn in row.snippets[:1] %}
+        <div class="hit-snippet">
+          {% if sn.start_sec is not none %}
+          <a class="ts-link" href="/collection/{{ row.id }}?back={{ return_to|urlencode }}&t={{ sn.start_sec|int }}">▶ {{ sn.start_sec|clock }}</a>
+          {% elif sn.heading %}
+          <span class="sn-head">{{ sn.heading }}</span>
+          {% endif %}
+          <span>{{ sn.text }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if row.tags %}
+      <div class="card-tags">
+        {% for t in row.tags[:4] %}
+        <a href="/?tag={{ t|urlencode }}" class="mini-tag">{{ t }}</a>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="card-foot">
+        <span>
+          {% if row.has_playable_video %}本地可播视频{% elif row.media_count %}{{ row.media_count }} 个媒体{% else %}图文资料{% endif %}
+        </span>
+        <a class="read-more" href="/collection/{{ row.id }}?back={{ return_to|urlencode }}">阅读笔记 →</a>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+  <h2>没有找到匹配的收藏</h2>
+  <p class="muted">试试换个更自然的中文表达、英文工具名，或清除筛选条件查看全部收藏。</p>
+  <a href="/" class="btn btn-primary">查看全部收藏</a>
+</div>
+{% endif %}
+
+<nav class="pager" aria-label="分页">
+  {% if page > 1 %}
+  <a class="btn btn-subtle" href="{{ request.url.include_query_params(page=page-1) }}">← 上一页</a>
+  {% endif %}
+  {% if search.has_more %}
+  <a class="btn btn-subtle" href="{{ request.url.include_query_params(page=page+1) }}">下一页 →</a>
+  {% endif %}
+</nav>
+{% endblock %}

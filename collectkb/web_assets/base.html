@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="collectkb-token" content="{{ csrf }}">
+  <title>{% block title %}拾藏 · 个人多媒体知识库{% endblock %}</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+<a href="#main" class="skip">跳转到主内容</a>
+<header class="topbar">
+  <a class="brand" href="/">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <rect x="3.5" y="4" width="7" height="16" rx="1.5"/>
+      <rect x="13.5" y="4" width="7" height="16" rx="1.5"/>
+      <path d="M7 8v5M17 8v3"/>
+    </svg>
+    <strong>拾藏</strong>
+    <span>Shicang</span>
+  </a>
+  <nav aria-label="主导航">
+    <a href="/" {% if nav=='library' %}aria-current="page"{% endif %}>资料库</a>
+    <a href="/discover" {% if nav=='discover' %}aria-current="page"{% endif %}>发现{% if inbox_count %} <span class="nav-badge">{{ inbox_count }}</span>{% endif %}</a>
+    <a href="/status" {% if nav=='status' %}aria-current="page"{% endif %}>系统状态</a>
+  </nav>
+  <div class="topbar-right">
+    <button type="button" class="btn btn-primary btn-sm" id="open-capture">+ 快速收录</button>
+    <label class="btn btn-subtle btn-sm upload-label">
+      <span>上传资料</span>
+      <input type="file" class="upload" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,audio/*" aria-label="上传本机资料">
+    </label>
+    <span class="local-pill"><i></i>本机运行</span>
+  </div>
+</header>
+<main id="main">{% block main %}{% endblock %}</main>
+<dialog id="capture-dialog" class="capture-dialog" aria-labelledby="capture-title">
+  <form id="capture-form" method="dialog">
+    <div class="capture-head">
+      <h2 id="capture-title">快速收录</h2>
+      <button type="button" class="btn btn-ghost btn-sm" id="close-capture" aria-label="关闭">×</button>
+    </div>
+    <div class="capture-tabs" role="tablist">
+      <button type="button" class="capture-tab active" role="tab" aria-selected="true" data-capture-mode="url">收录链接</button>
+      <button type="button" class="capture-tab" role="tab" aria-selected="false" data-capture-mode="note">记条笔记</button>
+    </div>
+    <div class="capture-pane" data-capture-pane="url">
+      <label class="field">
+        <span>网页 / GitHub / X / 抖音链接</span>
+        <input id="capture-url" type="url" placeholder="https://github.com/owner/repo 或任意公开文章链接" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>标题（可选）</span>
+        <input id="capture-url-title" type="text" maxlength="180" placeholder="留空则自动提取网页标题">
+      </label>
+      <label class="field">
+        <span>我的附注（可选，会参与总结与检索）</span>
+        <textarea id="capture-url-note" rows="3" placeholder="例如：适合用来做XX，重点看安装和限制…"></textarea>
+      </label>
+    </div>
+    <div class="capture-pane" data-capture-pane="note" hidden>
+      <label class="field">
+        <span>标题（可选）</span>
+        <input id="capture-note-title" type="text" maxlength="180" placeholder="例如：游戏音效调参经验">
+      </label>
+      <label class="field">
+        <span>笔记正文</span>
+        <textarea id="capture-note-text" rows="5" placeholder="记下灵感、方法、踩坑结论或代码片段…"></textarea>
+      </label>
+    </div>
+    <label class="privacy-check">
+      <input id="capture-private" type="checkbox">
+      <span>仅本地隐私（不发送至云端模型整理）</span>
+    </label>
+    <div class="capture-actions">
+      <button type="button" class="btn btn-subtle" id="cancel-capture">取消</button>
+      <button type="submit" class="btn btn-primary" id="submit-capture">确认收录</button>
+    </div>
+    <details class="bookmarklet-box">
+      <summary>浏览器一键收藏书签脚本</summary>
+      <p class="muted">在浏览器新建书签，把下面代码粘贴到“网址”栏。浏览任意网页时点一下即可安全预填本弹窗，不会自动写入。</p>
+      <div class="bookmarklet-row">
+        <input id="bookmarklet-code" type="text" readonly value="javascript:void(window.open('http://127.0.0.1:8765/#capture='+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title),'_blank','noopener'))" aria-label="书签脚本代码">
+        <button type="button" class="btn btn-subtle btn-sm" id="copy-bookmarklet">复制</button>
+      </div>
+    </details>
+  </form>
+</dialog>
+<footer class="site-footer">
+  <span>原始收藏与视频永久保留本机</span>
+  <span>混合检索 · MCP Agent 知识库</span>
+</footer>
+<div id="feedback" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

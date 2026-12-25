@@ -1,0 +1,144 @@
+{% extends 'base.html' %}
+{% block title %}发现 · 拾藏雷达{% endblock %}
+{% block main %}
+<div class="list-header discover-head">
+  <div>
+    <h1>拾藏雷达 · 发现收件箱</h1>
+    <p class="muted">
+      从 GitHub 与 Hacker News 自动筛选近期优质开源项目与技术文章；只有点击“收入拾藏”才会进入你的正式知识库。
+      {% if last_summary %}
+      <br>最近巡检：{{ last_summary.finished_at|moment }} · 拉取 {{ last_summary.fetched }} 条 / 去重 {{ last_summary.deduped }} 条 / 新入箱 {{ last_summary.added }} 条{% if last_summary.used_llm %}（AI 精选）{% else %}（本地排序）{% endif %}
+      {% endif %}
+    </p>
+  </div>
+  <div class="discover-actions">
+    <button type="button" class="btn btn-primary" id="run-scout">立即巡检一次</button>
+  </div>
+</div>
+
+<section class="discover-toolbar">
+  <div class="state-tabs" role="tablist">
+    <a class="state-tab {% if scout_state=='inbox' %}active{% endif %}" href="/discover?state=inbox{% if scout_source %}&source={{ scout_source }}{% endif %}">待看（{{ data.inbox_count }}）</a>
+    <a class="state-tab {% if scout_state=='saved' %}active{% endif %}" href="/discover?state=saved{% if scout_source %}&source={{ scout_source }}{% endif %}">已收入</a>
+    <a class="state-tab {% if scout_state=='ignored' %}active{% endif %}" href="/discover?state=ignored{% if scout_source %}&source={{ scout_source }}{% endif %}">已忽略</a>
+  </div>
+  <div class="source-pills">
+    <a class="tag-pill {% if not scout_source %}active{% endif %}" href="/discover?state={{ scout_state }}">全部来源</a>
+    <a class="tag-pill {% if scout_source=='github' %}active{% endif %}" href="/discover?state={{ scout_state }}&source=github">GitHub</a>
+    <a class="tag-pill {% if scout_source=='hn' %}active{% endif %}" href="/discover?state={{ scout_state }}&source=hn">Hacker News</a>
+  </div>
+</section>
+
+<details class="panel-card topic-fold">
+  <summary>关注主题管理（{{ topics|length }} 个）</summary>
+  <div class="topic-list">
+    {% for t in topics %}
+    <div class="topic-row" data-topic-id="{{ t.id }}">
+      <div class="topic-info">
+        <strong>{{ t.name }}</strong>
+        <span class="muted">关键词：{{ t.queries|join(' / ') }}</span>
+      </div>
+      <div class="topic-btns">
+        <button type="button" class="btn btn-subtle btn-sm" data-toggle-topic="{{ t.id }}" data-next-enabled="{{ 'false' if t.enabled else 'true' }}">
+          {{ '已启用' if t.enabled else '已暂停' }}
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" data-delete-topic="{{ t.id }}">删除</button>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <form id="topic-form" class="topic-form">
+    <input id="topic-name" type="text" maxlength="60" placeholder="新主题名（如：前端动效）" required>
+    <input id="topic-queries" type="text" maxlength="240" placeholder="英文关键词，逗号分隔（如：framer motion, css animation）" required>
+    <button type="submit" class="btn btn-primary btn-sm">添加主题</button>
+  </form>
+</details>
+
+{% if data['items'] %}
+<div class="card-grid discover-grid">
+  {% for item in data['items'] %}
+  <article class="entry-card scout-card" data-scout-card="{{ item.id }}">
+    <div class="card-body">
+      <div class="card-meta">
+        <span class="meta-source">
+          {% if item.source == 'github' %}GitHub{% if item.meta.stars %} ★{{ item.meta.stars }}{% endif %}
+          {% else %}HN{% if item.meta.points %} ▲{{ item.meta.points }}{% endif %}{% endif %}
+        </span>
+        {% if item.maturity %}
+        <span class="maturity-badge maturity-{{ item.maturity_class }}">{{ item.maturity }}</span>
+        {% endif %}
+        {% if item.source == 'github' and item.meta.language %}
+        <span class="meta-type">{{ item.meta.language }}</span>
+        {% endif %}
+        <time>{{ item.discovered_at|moment }}</time>
+      </div>
+
+      {% if item.source == 'github' and (item.repo_age or item.license_label or item.meta.forks) %}
+      <div class="scout-facts">
+        {% if item.repo_age %}<span>{{ item.repo_age }}</span>{% endif %}
+        {% if item.license_label %}<span>{{ item.license_label }}</span>{% else %}<span>未声明协议</span>{% endif %}
+        {% if item.meta.forks is defined and item.meta.forks %}<span>Fork {{ item.meta.forks }}</span>{% endif %}
+      </div>
+      {% elif item.source == 'hn' and (item.meta.is_show_hn or item.meta.comments) %}
+      <div class="scout-facts">
+        {% if item.meta.is_show_hn %}<span>Show HN</span>{% endif %}
+        {% if item.meta.comments %}<span>{{ item.meta.comments }} 条评论</span>{% endif %}
+        {% if item.repo_age %}<span>{{ item.repo_age }}</span>{% endif %}
+      </div>
+      {% endif %}
+
+      <h2 class="card-title">
+        <a href="{{ item.url|safe_link }}" target="_blank" rel="noopener noreferrer">{{ item.title_zh }}</a>
+      </h2>
+
+      <p class="card-summary">{{ item.reason_zh or item.raw_summary }}</p>
+
+      {% if item.caveat_zh %}
+      <div class="scout-caveat"><strong>门槛与局限：</strong>{{ item.caveat_zh }}</div>
+      {% endif %}
+
+      {% if item.topic_hits %}
+      <div class="card-tags">
+        {% for th in item.topic_hits[:4] %}
+        <span class="mini-tag">{{ th }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if item.related_entry_id and item.related_title %}
+      <p class="scout-related">
+        关联旧藏：<a href="/collection/{{ item.related_entry_id }}">《{{ item.related_title[:36] }}》</a>
+      </p>
+      {% endif %}
+
+      <div class="card-foot scout-foot">
+        <div class="scout-links">
+          <a class="muted" href="{{ item.url|safe_link }}" target="_blank" rel="noopener noreferrer">原文 ↗</a>
+          {% if item.discuss_url %}
+          <a class="muted" href="{{ item.discuss_url|safe_link }}" target="_blank" rel="noopener noreferrer">HN 讨论 ↗</a>
+          {% endif %}
+        </div>
+        <div class="scout-btns">
+          {% if item.state == 'saved' and item.saved_entry_id %}
+          <a class="btn btn-subtle btn-sm" href="/collection/{{ item.saved_entry_id }}">查看笔记 →</a>
+          {% elif item.state == 'inbox' %}
+          <button type="button" class="btn btn-ghost btn-sm" data-scout-ignore="{{ item.id }}">忽略</button>
+          <button type="button" class="btn btn-primary btn-sm" data-scout-save="{{ item.id }}">收入拾藏</button>
+          {% else %}
+          <button type="button" class="btn btn-subtle btn-sm" data-scout-save="{{ item.id }}">改为收入</button>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+  <h2>{% if scout_state == 'inbox' %}收件箱目前是空的{% else %}该分类下暂无记录{% endif %}</h2>
+  <p class="muted">
+    {% if scout_state == 'inbox' %}点击右上角「立即巡检一次」，拾藏雷达会从 GitHub 与 Hacker News 拉取并精选值得关注的新项目。{% else %}试试切换到「待看」或手动巡检一次。{% endif %}
+  </p>
+</div>
+{% endif %}
+{% endblock %}
